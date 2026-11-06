@@ -9,8 +9,13 @@ product or a notarized binary release.
 ## What it does
 
 - Opens Finder-selected or dropped images in one reusable, resizable photo window.
-- Browses supported images in the same folder with Left/Right arrows, in natural
-  filename order (`photo2` before `photo10`), stopping at either end.
+- Browses supported images in the same folder with Left/Right arrows, stopping at
+  either end. Click **Photo x of y** (or **Photo order**) to choose natural
+  filename order (`photo2` before `photo10`) or creation date and time (newest
+  first). In creation order, Left moves toward newer photos and Right toward
+  older photos. Matching timestamps use filename order, and unavailable dates
+  appear last. The choice is remembered and changing it keeps the open photo
+  and its zoom.
 - Starts in Fit mode. Manual zoom is 20–200% in 5% steps, using the slider or
   minus/plus buttons or Up/Down arrows (including key repeat). Short, retargetable
   zoom transitions keep input responsive; Reduce Motion makes changes immediate.
@@ -128,7 +133,7 @@ not replacing a measured CPU-heavy algorithm with another language.
 - [Security hardening and current validation notes](docs/SECURITY-HARDENING.md)
 - [Reproducible historical microbenchmark](benchmarks/README.md)
 
-**The PRD is updated through 13 October 2026**, including current requirements,
+**The PRD is updated through 5 November 2026**, including current requirements,
 new user stories and acceptance criteria. The delivery backlog remains the original
 retrospective, pre-hardening snapshot; its original unsandboxed architecture,
 licence/publication gates, and test counts are historical. The current PRD, source,

@@ -67,6 +67,108 @@ final class ApplicationStateTests: XCTestCase {
     XCTAssertEqual(state.photoPosition, .init(number: 2, total: 2))
   }
 
+  func testChangingSortUsesFilesystemCreationTimeAndKeepsOpenPhotoAndZoom() async throws {
+    let urls = try createPhotosWithReverseCreationOrder()
+    let state = ApplicationState()
+    state.openExternal(urls[1])
+    await waitUntil { state.hasEnumeratedFolder }
+    XCTAssertEqual(state.folderImages, urls)
+    state.setManualZoom(75)
+
+    state.setSortOrder(.creationDate)
+    await waitUntil { state.folderImages == Array(urls.reversed()) }
+    XCTAssertEqual(state.currentURL, urls[1])
+    XCTAssertEqual(state.zoomMode, .manual(75))
+    XCTAssertEqual(state.photoPosition, .init(number: 2, total: 3))
+
+    state.navigate(by: -1)
+    XCTAssertEqual(state.currentURL, urls[2])
+    state.navigate(by: -1)
+    XCTAssertEqual(state.currentURL, urls[2])
+    state.navigate(by: 1)
+    XCTAssertEqual(state.currentURL, urls[1])
+
+    state.setSortOrder(.filename)
+    await waitUntil { state.folderImages == urls }
+    XCTAssertEqual(state.currentURL, urls[1])
+    XCTAssertEqual(state.zoomMode, .manual(75))
+  }
+
+  func testSortSwitchDuringRefreshUsesNewOrderForQueuedArrow() async throws {
+    let urls = try createPhotosWithReverseCreationOrder()
+    let scans = LockedCounter()
+    let heldScanStarted = LockedFlag()
+    let releaseScan = DispatchSemaphore(value: 0)
+    let state = ApplicationState(folderImagesProvider: { _ in
+      if scans.increment() == 2 {
+        heldScanStarted.set()
+        _ = releaseScan.wait(timeout: .now() + 2)
+      }
+      return urls
+    })
+    state.openExternal(urls[1])
+    await waitUntil { state.hasEnumeratedFolder }
+    state.refreshCatalog()
+    await waitUntil { heldScanStarted.get() }
+
+    state.setSortOrder(.creationDate)
+    state.navigate(by: 1)
+    XCTAssertNotEqual(state.currentURL, urls[2], "Right must not use the superseded filename order")
+    releaseScan.signal()
+
+    await waitUntil { state.currentURL == urls[0] }
+    XCTAssertEqual(state.folderImages, Array(urls.reversed()))
+    XCTAssertEqual(state.photoPosition, .init(number: 3, total: 3))
+  }
+
+  func testSortPreferencePersistsAndInvalidValuesFallBackToFilename() throws {
+    let suite = "PhotoViewerSortTests.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let state = ApplicationState(sortDefaults: defaults)
+
+    XCTAssertEqual(state.sortOrder, .filename)
+    state.setSortOrder(.creationDate)
+    XCTAssertEqual(ApplicationState(sortDefaults: defaults).sortOrder, .creationDate)
+
+    defaults.set("unrecognized-sort-mode", forKey: PhotoSortOrder.preferenceKey)
+    XCTAssertEqual(ApplicationState(sortDefaults: defaults).sortOrder, .filename)
+  }
+
+  func testRemovedCurrentPhotoDoesNotReappearAfterNavigatingAway() async throws {
+    let urls = try createPhotosWithReverseCreationOrder()
+    let state = ApplicationState()
+    state.openExternal(urls[1])
+    await waitUntil { state.photoPosition?.number == 2 && state.fileMetadata != nil }
+
+    try FileManager.default.removeItem(at: urls[1])
+    state.setSortOrder(.creationDate)
+    await waitUntil {
+      state.photoPosition == nil && state.folderImages.first == urls[2]
+    }
+    XCTAssertEqual(state.currentURL, urls[1])
+
+    state.navigate(by: 1)
+    XCTAssertEqual(state.currentURL, urls[0])
+    XCTAssertEqual(state.folderImages, [urls[2], urls[0]])
+    state.navigate(by: -1)
+    XCTAssertEqual(state.currentURL, urls[2])
+  }
+
+  func testChangingSortReordersFinderSelectionsEvenWithoutFolderAccess() async throws {
+    let urls = try createPhotosWithReverseCreationOrder()
+    let state = ApplicationState(folderImagesProvider: { _ in nil })
+    state.openExternal(urls)
+    await waitUntil { state.navigationNotice != nil }
+
+    state.setSortOrder(.creationDate)
+    await waitUntil { state.folderImages == Array(urls.reversed()) }
+    XCTAssertNil(state.photoPosition)
+    XCTAssertEqual(state.currentURL, urls[0])
+    state.navigate(by: -1)
+    XCTAssertEqual(state.currentURL, urls[1])
+  }
+
   func testNavigationKeepsCachedFolderWhenRefreshTemporarilyFails() async {
     let first = temporaryFolder.appendingPathComponent("photo1.jpg")
     let second = temporaryFolder.appendingPathComponent("photo2.png")
@@ -660,6 +762,21 @@ final class ApplicationStateTests: XCTestCase {
     for name in filenames {
       try Data([0]).write(to: temporaryFolder.appendingPathComponent(name))
     }
+  }
+
+  private func createPhotosWithReverseCreationOrder() throws -> [URL] {
+    let names = ["photo1.png", "photo2.jpg", "photo10.heic"]
+    try createFiles(named: names)
+    let urls = names.map { temporaryFolder.appendingPathComponent($0) }
+    let date = Date(timeIntervalSince1970: 1_700_000_000)
+    for (index, url) in urls.enumerated() {
+      try FileManager.default.setAttributes(
+        [
+          .creationDate: date.addingTimeInterval(Double(index) * 60),
+          .modificationDate: date.addingTimeInterval(600 - Double(index) * 60),
+        ], ofItemAtPath: url.path)
+    }
+    return urls
   }
 }
 

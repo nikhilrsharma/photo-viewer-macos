@@ -11,7 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private lazy var folderAccess = SandboxFolderAccess(presentingWindow: { [weak self] in
     self?.window
   })
-  private lazy var state = ApplicationState(folderAccess: folderAccess)
+  private lazy var state = ApplicationState(folderAccess: folderAccess, sortDefaults: .standard)
   private var window: NavigationWindow!
   private var hostingView: NSView!
   private let aboutPanelController = AboutPanelController()

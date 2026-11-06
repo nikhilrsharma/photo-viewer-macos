@@ -6,7 +6,8 @@ struct ImageFileMetadata: Equatable, Sendable {
   let fileSizeBytes: Int64?
 
   static func read(from url: URL) -> ImageFileMetadata {
-    let values = try? url.resourceValues(forKeys: [.creationDateKey, .fileSizeKey])
+    let values = try? url.resolvingSymlinksInPath()
+      .resourceValues(forKeys: [.creationDateKey, .fileSizeKey])
     return ImageFileMetadata(
       creationDate: values?.creationDate,
       fileSizeBytes: values?.fileSize.map(Int64.init)
@@ -36,6 +37,8 @@ final class ApplicationState: ObservableObject {
   @Published private(set) var fileMetadata: ImageFileMetadata?
   @Published private(set) var isMetadataLoading = false
   @Published private(set) var currentIndex: Int?
+  @Published private(set) var sortOrder: PhotoSortOrder
+  @Published private var unlistedAnchor: URL?
   @Published var zoomMode: ZoomMode = .fit
   @Published var effectiveFitPercentage = 100.0
 
@@ -51,6 +54,7 @@ final class ApplicationState: ObservableObject {
   private var catalogGeneration = UUID()
   private var folderURL: URL?
   private var pendingNavigation: [Int] = []
+  private var appliedSortOrder: PhotoSortOrder = .filename
   private var refreshAfterCurrent = false
   private var viewportPixels = CGSize.zero
   private var selectedFileLeases: [SecurityScopeLease] = []
@@ -62,6 +66,7 @@ final class ApplicationState: ObservableObject {
   private let fileMetadataProvider: @Sendable (URL) -> ImageFileMetadata
   private let folderImagesProvider: @Sendable (URL) -> [URL]?
   private let folderAccess: (any FolderAccessAuthorizing)?
+  private let sortDefaults: UserDefaults?
 
   init(
     fileMetadataProvider: @escaping @Sendable (URL) -> ImageFileMetadata = {
@@ -71,12 +76,16 @@ final class ApplicationState: ObservableObject {
       ImageCatalog.unorderedImagesIfAvailable(in: $0)
     },
     imagePipeline: ImagePipeline = ImagePipeline(),
-    folderAccess: (any FolderAccessAuthorizing)? = nil
+    folderAccess: (any FolderAccessAuthorizing)? = nil,
+    sortDefaults: UserDefaults? = nil
   ) {
     self.fileMetadataProvider = fileMetadataProvider
     self.folderImagesProvider = folderImagesProvider
     self.imagePipeline = imagePipeline
     self.folderAccess = folderAccess
+    self.sortDefaults = sortDefaults
+    self.sortOrder = sortDefaults?.string(forKey: PhotoSortOrder.preferenceKey)
+      .flatMap(PhotoSortOrder.init(rawValue:)) ?? .filename
   }
 
   deinit {
@@ -99,7 +108,7 @@ final class ApplicationState: ObservableObject {
   }
 
   var photoPosition: PhotoPosition? {
-    guard hasEnumeratedFolder, let currentIndex else { return nil }
+    guard hasEnumeratedFolder, unlistedAnchor == nil, let currentIndex else { return nil }
     return PhotoPosition(number: currentIndex + 1, total: folderImages.count)
   }
 
@@ -125,6 +134,8 @@ final class ApplicationState: ObservableObject {
     isRestoringFolderAccess = false
     mayOfferFolderAccess = false
     pendingNavigation = []
+    appliedSortOrder = .filename
+    unlistedAnchor = nil
     refreshAfterCurrent = false
     hasEnumeratedFolder = false
     navigationNotice = nil
@@ -178,10 +189,11 @@ final class ApplicationState: ObservableObject {
 
   func navigate(by offset: Int) {
     guard offset != 0, currentURL != nil else { return }
-    if let index = currentIndex, folderImages.indices.contains(index + offset) {
+    if appliedSortOrder == sortOrder, let index = currentIndex,
+      folderImages.indices.contains(index + offset)
+    {
       pendingNavigation = []
-      currentIndex = index + offset
-      load(folderImages[index + offset])
+      moveSelection(to: index + offset)
       if navigationNotice != nil { refreshCatalog() }
     } else {
       // A boundary/retry refresh also discovers files added just before the key press.
@@ -189,6 +201,28 @@ final class ApplicationState: ObservableObject {
       if pendingNavigation.count > 256 { pendingNavigation.removeFirst() }
       refreshCatalog()
     }
+  }
+
+  func setSortOrder(_ order: PhotoSortOrder) {
+    guard sortOrder != order else { return }
+    pendingNavigation = []
+    sortOrder = order
+    sortDefaults?.set(order.rawValue, forKey: PhotoSortOrder.preferenceKey)
+    refreshCatalog()
+  }
+
+  private func moveSelection(to index: Int) {
+    let url = folderImages[index]
+    if let anchor = unlistedAnchor, let anchorIndex = folderImages.firstIndex(of: anchor),
+      anchorIndex != index
+    {
+      unlistedAnchor = nil
+      folderImages.remove(at: anchorIndex)
+      currentIndex = index - (anchorIndex < index ? 1 : 0)
+    } else {
+      currentIndex = index
+    }
+    load(url)
   }
 
   func setManualZoom(_ value: Double) {
@@ -231,16 +265,40 @@ final class ApplicationState: ObservableObject {
   /// Directory scans and path canonicalization run away from the interface thread.
   func refreshCatalog() {
     guard let folder = folderURL, let selectedURL = currentURL,
-      ImageCatalog.supports(selectedURL), catalogTask == nil, !isRestoringFolderAccess
+      catalogTask == nil, !isRestoringFolderAccess
     else { return }
     let generation = catalogGeneration
     let provider = folderImagesProvider
     let accessLeases = resourceAccessLeases
+    let order = sortOrder
+    let fallback = appliedSortOrder == order ? nil : folderImages
+    let previousDate = fileMetadata?.creationDate
     catalogTask = Task { [weak self] in
-      let worker = Task.detached(priority: .utility) { () -> FolderSnapshot? in
+      let worker = Task.detached(priority: .utility) {
+        () -> (snapshot: FolderSnapshot?, readable: Bool, anchor: URL?) in
         defer { withExtendedLifetime(accessLeases) {} }
-        guard !Task.isCancelled, let urls = provider(folder), !Task.isCancelled else { return nil }
-        return FolderSnapshot(urls: urls + [selectedURL])
+        guard !Task.isCancelled else { return (nil, false, nil) }
+        let urls = provider(folder)
+        guard !Task.isCancelled, let candidates = urls ?? fallback else {
+          return (nil, false, nil)
+        }
+        let selectedPath = selectedURL.standardizedFileURL.path
+        let anchor = urls != nil && !candidates.contains {
+          $0.standardizedFileURL.path == selectedPath
+        } ? selectedURL : nil
+        let selectedKey = anchor.map(ImageCatalog.canonicalKey(for:))
+        let snapshot = FolderSnapshot(urls: candidates + (anchor.map { [$0] } ?? []), order: order) {
+          ImageCatalog.creationDate(for: $0) ?? ($0.path == selectedKey ? previousDate : nil)
+        }
+        // An alternate path to a listed image still represents a real entry.
+        let unlisted = anchor.flatMap { candidate in
+          snapshot.index(for: candidate).flatMap { index in
+            snapshot.urls[index] == candidate && !candidates.contains {
+              ImageCatalog.canonicalKey(for: $0) == selectedKey
+            } ? candidate : nil
+          }
+        }
+        return (snapshot, urls != nil, unlisted)
       }
       let result = await withTaskCancellationHandler {
         await worker.value
@@ -249,30 +307,42 @@ final class ApplicationState: ObservableObject {
       }
       guard !Task.isCancelled, let self, self.catalogGeneration == generation else { return }
       self.catalogTask = nil
-      if let result, let current = self.currentURL {
-        self.mayOfferFolderAccess = false
-        if let index = result.index(for: current) {
-          if self.folderImages != result.urls { self.folderImages = result.urls }
+      guard self.sortOrder == order else {
+        self.refreshCatalog()
+        return
+      }
+      if let snapshot = result.snapshot, let current = self.currentURL {
+        if let index = snapshot.index(for: current),
+          result.anchor == nil || result.anchor == current
+        {
+          if result.readable { self.unlistedAnchor = result.anchor }
+          if self.folderImages != snapshot.urls { self.folderImages = snapshot.urls }
           if self.currentIndex != index { self.currentIndex = index }
-          if !self.hasEnumeratedFolder { self.hasEnumeratedFolder = true }
-          if self.navigationNotice != nil { self.navigationNotice = nil }
+          self.appliedSortOrder = order
+          if result.readable {
+            self.mayOfferFolderAccess = false
+            if !self.hasEnumeratedFolder { self.hasEnumeratedFolder = true }
+            if self.navigationNotice != nil { self.navigationNotice = nil }
+          }
         } else {
           // The selected file vanished while browsing during a scan; retain its
           // position for this refresh and include it in the next snapshot.
           self.refreshAfterCurrent = true
         }
-      } else {
+      }
+      if !result.readable {
         self.navigationNotice =
           "Photo Viewer can’t read this folder to find nearby images. Reopen this image from Finder to allow access to its containing folder."
         self.offerFolderAccessIfNeeded(to: folder, generation: generation)
       }
       let offsets = self.pendingNavigation
       self.pendingNavigation = []
-      if !offsets.isEmpty, let index = self.currentIndex, !self.folderImages.isEmpty {
+      if !offsets.isEmpty, self.appliedSortOrder == self.sortOrder,
+        let index = self.currentIndex, !self.folderImages.isEmpty
+      {
         let target = offsets.reduce(index) { max(0, min(self.folderImages.count - 1, $0 + $1)) }
         if target != index {
-          self.currentIndex = target
-          self.load(self.folderImages[target])
+          self.moveSelection(to: target)
         }
       }
       if self.refreshAfterCurrent {

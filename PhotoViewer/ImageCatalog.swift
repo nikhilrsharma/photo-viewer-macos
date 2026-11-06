@@ -3,20 +3,50 @@ import Dispatch
 import Foundation
 import UniformTypeIdentifiers
 
+enum PhotoSortOrder: String, CaseIterable, Sendable {
+  case filename
+  case creationDate
+
+  static let preferenceKey = "PhotoSortOrder"
+
+  var title: String {
+    switch self {
+    case .filename: "Filename (A–Z)"
+    case .creationDate: "Creation date & time"
+    }
+  }
+}
+
 struct FolderSnapshot: Sendable {
   let urls: [URL]
   let indexByCanonicalKey: [String: Int]
   let indexByPath: [String: Int]
 
-  init(urls: [URL]) {
+  init(
+    urls: [URL], order: PhotoSortOrder = .filename,
+    creationDate: (URL) -> Date? = ImageCatalog.creationDate(for:)
+  ) {
+    var dates: [String: Date] = [:]
+    var checkedKeys: Set<String> = []
     let entries = urls.map { url in
-      (
+      let key = ImageCatalog.canonicalKey(for: url)
+      if order == .creationDate, checkedKeys.insert(key).inserted {
+        dates[key] = creationDate(URL(fileURLWithPath: key))
+      }
+      return (
         url: url,
         name: url.lastPathComponent,
         path: url.standardizedFileURL.path,
-        key: ImageCatalog.canonicalKey(for: url)
+        key: key,
+        date: dates[key]
       )
     }.sorted { lhs, rhs in
+      switch (lhs.date, rhs.date) {
+      case let (left?, right?) where left != right: return left > right
+      case (_?, nil): return true
+      case (nil, _?): return false
+      default: break
+      }
       let comparison = lhs.name.localizedStandardCompare(rhs.name)
       if comparison == .orderedSame {
         return lhs.path.compare(rhs.path, options: .literal) == .orderedAscending
@@ -57,6 +87,12 @@ struct FolderSnapshot: Sendable {
 }
 
 enum ImageCatalog {
+  static func creationDate(for url: URL) -> Date? {
+    // A fresh URL avoids using prefetched metadata from an earlier scan.
+    (try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.creationDateKey]))?
+      .creationDate
+  }
+
   static let supportedExtensions: Set<String> = [
     // Everyday photo and web formats.
     "jpg", "jpeg", "jpe", "jfif", "png", "apng", "gif", "webp",

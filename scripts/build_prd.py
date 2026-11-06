@@ -102,7 +102,7 @@ class PortfolioDoc(SimpleDocTemplate):
         c.setFont('Body',8.3);c.setFillColor(MUTED);c.drawRightString(W-46,H-35,self.short)
         c.setStrokeColor(LINE);c.line(46,40,W-46,40)
         c.setFont('Body',8);c.setFillColor(MUTED)
-        c.drawString(46,26,'Nikhil Sharma  |  Product management portfolio  |  13 October 2026')
+        c.drawString(46,26,'Nikhil Sharma  |  Product management portfolio  |  5 November 2026')
         c.drawRightString(W-46,26,f'{doc.page} / {self.total}')
         c.restoreState()
 
@@ -130,12 +130,14 @@ def prd_pages():
         "Nikhil defines the problem, scope, interaction details and release decisions. Codex, OpenAI's AI coding assistant, assists with implementation, investigation, testing and documentation."),
       h('Product thesis'),
       p('Open a photo, inspect detail, and move through its folder with minimal friction. No importing, editing tools, multiple photo windows or persistent photo library.'),
-      h('What changed on 13 October 2026'),
+      h('What changed on 5 November 2026'),
+      bullet('Choose filename or creation date and time from the existing photo counter. The choice is remembered across launches.'),
+      h('October 2026 updates'),
       bullet('Up/Down arrow zoom with smooth transitions, alongside the existing slider and buttons.'),
       bullet("A new name, Nik's Photo Viewer, placed next to the window controls, plus a colourful original icon."),
       bullet('No Hide command or Window menu in the app menu bar. Standard window controls remain.'),
       h('Status and scope'),
-      p('Source is publicly published under MIT at github.com/nikhilrsharma/photo-viewer-macos. This document updates the existing retrospective PRD with the current requirements and the October 13 implementation. The repository name and bundle identifier stay stable.'),
+      p('Source is publicly published under MIT at github.com/nikhilrsharma/photo-viewer-macos. This PRD describes the current viewing requirements, including the November folder-order update. The repository name and bundle identifier stay stable.'),
       p('Target: Apple silicon, macOS 26+. Local development: Xcode 27 / Swift 6.4. The 11 October delivery backlog remains a historical snapshot; this PRD and current security documentation supersede conflicting claims.', 'small'),
       p('This document is reconstructed from the product conversation and implementation. It does not imply that formal research or a PRD existed before the first prototype.', 'small')
     ])
@@ -162,10 +164,10 @@ def prd_pages():
       table(['ID', 'Requirement', 'Acceptance boundary'], [
        ['R1 / P0', 'One reusable Finder/drop photo window', 'New external opens replace context and reset Fit; multiple selected URLs resolve to one supported image'],
        ['R2 / P0', 'Large, freely resizable normal window', 'About 90% usable display initially; restore saved size; traffic lights; no full-screen mode'],
-       ['R3 / P0', 'Left/Right sibling navigation', 'Natural filename order, no wrapping, immediate parent only; preserve zoom mode'],
+       ['R3 / P0', 'Left/Right sibling navigation', 'Selected filename or creation order; no wrapping; immediate parent only; preserve zoom mode'],
        ['R4 / P0', 'Mixed native image formats', 'JPEG/JPG, PNG, HEIC/HEIF, TIFF, GIF, BMP, WebP and additional recognised ImageIO formats; actual decoding depends on OS codec and file'],
        ['R5 / P0', 'Fit and manual zoom', '20-200% manual targets in 5% steps; Fit may fall outside those bounds; 100% is one image pixel per screen pixel'],
-       ['R6 / P1', 'Compact file context', 'Filename and full path in line 1; creation date, size and Photo x of y in line 2'],
+       ['R6 / P1', 'Compact file context', 'Filename and full path in line 1; creation date, size and clickable Photo x of y in line 2'],
        ['R7 / P0', 'Read-only handling and recovery', 'No image editing operations; errors keep navigation available; first animation frame only'],
        ['R8 / P1', 'Responsive bounded work', 'Background indexing and decoding; one active decode plus latest pending; 128 MiB RAM-only revisit cache'],
        ['R9 / P1', 'About and attribution', 'Nikhil Sharma, Codex credit, recorded build date; no visible version number'],
@@ -181,7 +183,7 @@ def prd_pages():
       table(['Action', 'Result'], [
        ['Up / Down', 'Enter manual mode and adjust the current snapped value by +5 / -5 percentage points; clamp to 20-200%'],
        ['Hold Up / Down', 'Use system key repeat; retarget from the current rendered scale; no queued visual jumps'],
-       ['Left / Right', 'Previous / next supported sibling; unchanged order and endpoints'],
+       ['Left / Right', 'Previous / next supported sibling in the chosen order; stop at both ends'],
        ['Slider or - / +', 'Same manual zoom policy as before, now with animated image transitions'],
        ['Fit', 'Return to window-fitting scale; active treatment indicates Fit is on'],
        ['Resize or move to another display', 'Cancel an obsolete transition and calculate correct new geometry and backing scale'],
@@ -236,15 +238,15 @@ def prd_pages():
        ['ApplicationState', 'Single image/folder context, zoom target, asynchronous loading and permission state'],
        ['NavigationWindow', 'Route unmodified arrows without stealing editable text; preserve close/minimize shortcuts'],
        ['ViewerScrollView', 'Pixel-correct geometry, centre-preserving pan/zoom and short retargetable animation'],
-       ['ImagePipeline / catalog', 'Latest-request decoding, bounded revisit cache, asynchronous natural-sorted folder index'],
+       ['ImagePipeline / catalog', 'Latest-request decoding, bounded revisit cache, asynchronously sorted folder index'],
        ['App identity / assets', 'Stable display name, left titlebar accessory, minimal menus and macOS icon sizes'],
       ], [160,WIDTH-160]),
       h('Verification for this change'),
-      p('The local expanded suite passed 85 tests with zero failures on 13 October 2026. New coverage checks vertical-arrow routing and repeat, reserved modifiers/text editing, titlebar identity, menu contents, interpolation, animation completion/cancellation, Reduce Motion and no-image behaviour. Existing navigation, decoder, permission and zoom-limit tests remain.'),
+      p('On 5 November 2026, the sort update passed 93 local tests. The Release menu and both sort orders were also checked with synthetic images on a Mac. Earlier checks cover keyboard zoom, animation and the green window button.'),
       h('Historical evidence - not a current speed claim'),
       p('The saved pre-hardening synthetic 48 MP JPEG comparison measured 385.16 ms full-detail median decode versus 273.39 ms Fit-sized decode, and 192.0 MB versus 19.66 MB decoded pixels. Seven warm-cache samples were used. These stage measurements do not establish present whole-app speed, peak RAM or keyboard animation latency.'),
       h('GitHub verification boundary'),
-      p('The previous published revision, cc756f3, passed both Build and test and CodeQL. Each new source update requires its own completed checks; earlier green runs are not evidence for a newer commit. The CodeQL-only build-script sandbox override does not disable the app sandbox or hardened runtime.'),
+      p('Each published revision requires its own Build and test and CodeQL results. The CodeQL-only build-script sandbox override does not disable the app sandbox or hardened runtime.'),
       h('Next measurements'),
       p('On representative, consented local fixtures, measure cold/warm open and key-to-display latency, p50/p95 navigation, frame pacing under repeated zoom and peak resident memory. No adoption, satisfaction, latency SLO or universal performance-improvement percentage is claimed.')
     ])
@@ -264,6 +266,19 @@ def prd_pages():
       callout('Nikhil\'s role',
         'I led a personal macOS utility from a narrowly scoped viewing problem through usability refinement, performance work, security hardening and open-source publication. I used AI for implementation support while retaining ownership of product decisions, trade-offs and acceptance.'),
       p('Basis: the product conversation, current source and test suite, saved synthetic benchmarks, public workflow results, and security documentation. The original 11 October backlog is retained as historical context, not the current release status.', 'small')
+    ])
+    pages.append(section('08 / folder ordering', 'Choose how photos are ordered',
+      'The existing photo counter doubles as a menu, following the pattern used in Jack\'s PDF.') + [
+      table(['Requirement', 'Acceptance criteria'], [
+       ['Menu and default', 'Click Photo x of y or its chevron. When the position is unavailable, the label is Photo order. The menu offers Filename (A-Z) and Creation date &amp; time, and indicates the selected choice.'],
+       ['Filename order', 'Default to natural filename order: Photo 2 precedes Photo 10. Left moves back and Right moves forward.'],
+       ['Creation order', 'Use the filesystem creation timestamp, including time. Show newest files first. Left moves toward newer photos and Right toward older photos. Camera capture and modification times do not control this order.'],
+       ['Ties and missing values', 'Equal timestamps use natural filename order; unavailable dates come last, also in filename order. Symbolic links to the same photo do not create duplicate entries in a folder snapshot.'],
+       ['Preserve viewing state', 'Changing order retains the open photo and zoom. Its position updates when the new list is ready. Arrows use the chosen order and stop at either end.'],
+       ['Folder changes', 'An in-flight scan cannot replace the chosen order with a superseded one. A removed current file can remain an anchor until the user navigates away, then disappears from the list.'],
+       ['Limited access', 'If the folder cannot be read, reorder the photos already available, such as files selected together in Finder. Do not invent a folder count.'],
+       ['Remember the choice', 'Save one local app preference. Absent or unrecognised values fall back to filename order. The preference records only the sort mode.'],
+      ], [147,WIDTH-147]),
     ])
     return pages
 

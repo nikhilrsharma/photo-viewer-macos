@@ -41,32 +41,30 @@ struct ContentView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Filename: \(state.filename). Full path: \(state.fullPath)")
 
-        if state.currentURL != nil {
-          HStack(spacing: 5) {
-            Text(createdDateText)
-              .lineLimit(1)
-              .truncationMode(.tail)
+        HStack(spacing: 5) {
+          if state.currentURL != nil {
+            HStack(spacing: 5) {
+              Text(createdDateText)
+                .lineLimit(1)
+                .truncationMode(.tail)
 
-            Text("·")
-              .fixedSize()
+              Text("·").fixedSize()
 
-            Text(fileSizeText)
-              .fixedSize()
+              Text(fileSizeText).fixedSize()
+            }
+            .help(metadataLineText)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(metadataLineText)
 
-            Text("·")
-              .fixedSize()
-
-            Text(photoPositionText)
-              .fixedSize()
+            Text("·").fixedSize().accessibilityHidden(true)
           }
-          .font(.system(size: 11))
-          .foregroundStyle(.secondary)
-          .lineLimit(1)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .help(metadataLineText)
-          .accessibilityElement(children: .ignore)
-          .accessibilityLabel(metadataLineText)
+
+          photoOrderMenu
         }
+        .font(.system(size: 11))
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -81,6 +79,47 @@ struct ContentView: View {
     .padding(.horizontal, 16)
     .padding(.vertical, 10)
     .background(.bar)
+  }
+
+  private var photoOrderMenu: some View {
+    Menu {
+      Picker(
+        "Photo order",
+        selection: Binding(get: { state.sortOrder }, set: { state.setSortOrder($0) })
+      ) {
+        ForEach(PhotoSortOrder.allCases, id: \.self) { order in
+          Text(order.title).tag(order)
+        }
+      }
+      .pickerStyle(.inline)
+      .labelsHidden()
+    } label: {
+      HStack(spacing: 4) {
+        Text(photoPositionText)
+          .monospacedDigit()
+        Image(systemName: "chevron.down")
+          .font(.system(size: 8, weight: .medium))
+          .accessibilityHidden(true)
+      }
+    }
+    .menuStyle(.borderlessButton)
+    .menuIndicator(.hidden)
+    .menuOrder(.fixed)
+    .controlSize(.mini)
+    .fixedSize()
+    .accessibilityLabel(state.photoPosition == nil ? "Photo order" : "\(photoPositionText). Photo order")
+    .accessibilityValue(state.sortOrder.title)
+    .accessibilityHint(photoOrderNavigationHint)
+    .help("\(state.sortOrder.title)\n\(photoOrderNavigationHint)\nClick to change photo order.")
+  }
+
+  private var photoOrderNavigationHint: String {
+    switch state.sortOrder {
+    case .filename:
+      return "Left: previous filename. Right: next filename."
+    case .creationDate:
+      return "Left: newer photos. Right: older photos. Matching dates use filename order; unavailable dates appear last."
+    }
   }
 
   private var zoomOutControl: some View {
@@ -318,7 +357,7 @@ struct ContentView: View {
   }
 
   private var metadataLineText: String {
-    "\(createdDateText) · \(fileSizeText) · \(photoPositionText)"
+    "\(createdDateText) · \(fileSizeText)"
   }
 
   private var fileIdentityLineText: String {
@@ -327,7 +366,7 @@ struct ContentView: View {
 
   private var photoPositionText: String {
     guard let position = state.photoPosition else {
-      return "Photo position unavailable"
+      return "Photo order"
     }
     return "Photo \(position.number) of \(position.total)"
   }

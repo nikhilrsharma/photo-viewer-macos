@@ -152,6 +152,47 @@ final class ImageCatalogTests: XCTestCase {
     XCTAssertEqual(snapshot.index(for: original), 0)
   }
 
+  func testCreationOrderUsesFractionalTimesAndNaturallySortsTiesAndMissingDates() {
+    let older = Date(timeIntervalSince1970: 1_700_000_000.125)
+    let newer = Date(timeIntervalSince1970: 1_700_000_000.875)
+    let dates = ["photo1.png": older, "photo2.jpg": newer, "photo10.heic": newer]
+    let names = ["photo10.heic", "missing10.png", "photo1.png", "photo2.jpg", "missing2.jpg"]
+    let urls = names.map { temporaryFolder.appendingPathComponent($0) }
+
+    let snapshot = FolderSnapshot(urls: urls, order: .creationDate) {
+      dates[$0.lastPathComponent]
+    }
+
+    XCTAssertEqual(
+      snapshot.urls.map(\.lastPathComponent),
+      ["photo2.jpg", "photo10.heic", "photo1.png", "missing2.jpg", "missing10.png"])
+    XCTAssertEqual(snapshot.index(for: urls[0]), 1)
+    XCTAssertEqual(snapshot.index(for: urls[4]), 3)
+  }
+
+  func testCreationOrderUsesTheTargetDateAndKeepsTheFilenameRepresentativeForAliases() throws {
+    let original = temporaryFolder.appendingPathComponent("photo10.jpg")
+    let alias = temporaryFolder.appendingPathComponent("photo2.jpg")
+    let other = temporaryFolder.appendingPathComponent("other.png")
+    try Data([0]).write(to: original)
+    try Data([0]).write(to: other)
+    try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: original)
+    let older = Date(timeIntervalSince1970: 1_700_000_000)
+    let newer = older.addingTimeInterval(60)
+
+    let snapshot = FolderSnapshot(urls: [original, other, alias], order: .creationDate) { url in
+      switch url.lastPathComponent {
+      case original.lastPathComponent: older
+      case other.lastPathComponent: newer
+      default: newer.addingTimeInterval(60)
+      }
+    }
+
+    XCTAssertEqual(snapshot.urls, [other, alias])
+    XCTAssertEqual(snapshot.index(for: original), 1)
+    XCTAssertEqual(snapshot.index(for: alias), 1)
+  }
+
   func testCatalogExcludesSymlinkedDirectoriesWithImageExtensions() throws {
     let directory = temporaryFolder.appendingPathComponent("photos", isDirectory: true)
     let directoryAlias = temporaryFolder.appendingPathComponent("not-a-photo.jpg")
