@@ -21,7 +21,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@f3c49fd1ef3281abc41069b3dd22807a60c963f6 # v4
+        uses: github/codeql-action/init@6530cf330144226370f985059ecc05a27c93ec2c # v4
         with:
           languages: swift
           build-mode: manual
